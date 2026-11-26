@@ -1,0 +1,5 @@
+{
+  "tickers": ["SOXL", "TQQQ"],
+  "updated": null,
+  "note": "scripts/update_data.py 가 실행되면 updated 와 가격 CSV가 채워져요. 포함된 TQQQ.csv 는 2019-10-04까지의 표본이에요."
+}

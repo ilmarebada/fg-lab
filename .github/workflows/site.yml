@@ -1,0 +1,38 @@
+name: Update data & deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 22 * * 1-5"   # 미국장 마감 후 (평일, UTC)
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: { group: site, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node tests/engine.test.mjs
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: scripts/requirements.txt }
+      - run: pip install -r scripts/requirements.txt
+      - name: Update prices & Fear-Greed (실패해도 기존 데이터로 계속)
+        run: python scripts/update_data.py || true
+      - name: Commit data if changed
+        run: |
+          git config user.name "fg-lab-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add site/data
+          git diff --cached --quiet || (git commit -m "data: update $(date -u +%F)" && git push)
+      - uses: actions/configure-pages@v5
+        with: { enablement: true }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: d
+        uses: actions/deploy-pages@v4
