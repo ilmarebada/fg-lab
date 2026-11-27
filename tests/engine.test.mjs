@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const E = require('../site/assets/engine.js');
-const root = new URL('../site/data/', import.meta.url).pathname;
+const root = new URL('./fixtures/', import.meta.url).pathname;
 const fg = E.parseSeries(fs.readFileSync(root + 'fear-greed.csv', 'utf8'), 'fg');
-const px = E.parseSeries(fs.readFileSync(root + 'prices/TQQQ.csv', 'utf8'), 'price');
+const px = E.parseSeries(fs.readFileSync(root + 'TQQQ_sample.csv', 'utf8'), 'price');
 let pass = 0; const t = (name, fn) => { fn(); pass++; console.log('ok -', name); };
 
 t('파싱: 공탐 3,900행 이상, 값 0~100', () => {
@@ -81,6 +81,35 @@ t('유사일: 8개, 서로 15거래일 이상 떨어짐', () => {
 });
 t('nowSummary: 공탐 마지막 값(2026-11-25)과 극단적 공포 연속일수', () => {
   const s = E.nowSummary(al, fg); assert.equal(s.fgDate, fg.dates[fg.dates.length - 1]); assert.ok(s.extremeRun >= 0);
+});
+t('ddSeries/maxDrawdown: 손으로 계산한 값과 일치', () => {
+  const px = [10, 12, 9, 6, 8, 12, 11];
+  const d = E.ddSeries(px); assert.deepEqual(d.map(x => +x.toFixed(4)), [0, 0, -0.25, -0.5, -0.3333, 0, -0.0833]);
+  const m = E.maxDrawdown(['a', 'b', 'c', 'd', 'e', 'f', 'g'], px);
+  assert.equal(m.mdd, -0.5); assert.equal(m.peakDate, 'b'); assert.equal(m.troughDate, 'd'); assert.equal(m.recoverDate, 'f'); assert.equal(m.recoverDays, 2);
+  assert.equal(E.maxDrawdown(['a', 'b', 'c'], [1, 2, 1.5]).recoverDate, null);
+});
+t('corr: 완전 상관 1, 역상관 -1, 상수는 null', () => {
+  assert.ok(Math.abs(E.corr([1, 2, 3, 4], [2, 4, 6, 8]) - 1) < 1e-12);
+  assert.ok(Math.abs(E.corr([1, 2, 3, 4], [8, 6, 4, 2]) + 1) < 1e-12);
+  assert.equal(E.corr([1, 1, 1], [1, 2, 3]), null);
+});
+t('crossCorr: dd가 공탐을 3일 뒤따르면 lag=+3에서 최대', () => {
+  const f = []; let x = 50; let seed = 7; for (let i = 0; i < 400; i++) { seed = (seed * 1103515245 + 12345) % 2147483648; x += (seed / 2147483648 - 0.5) * 10; f.push(x); }
+  const dd = f.map((_, i) => f[Math.max(0, i - 3)]);   // dd[t] = f[t-3]  →  corr(f[t], dd[t+3]) = 1
+  const cc = E.crossCorr(f, dd, [-5, -3, 0, 3, 5]); const best = cc.reduce((a, b) => (b.r > a.r ? b : a));
+  assert.equal(best.lag, 3);
+});
+t('matrixStudy: 칸별 일수의 합 = 낙폭 구간에 들어가는 전체 일수', () => {
+  const bands = [[-0.2, 1, '0~-20'], [-0.4, -0.2, '-20~-40'], [-0.6, -0.4, '-40~-60'], [-1.01, -0.6, '-60 이하']];
+  const m = E.matrixStudy(al, bands, 60); const tot = m.reduce((s, r) => s + r.cells.reduce((a, c) => a + c.days, 0), 0);
+  assert.equal(tot, al.n);
+});
+t('bucketDd: 극단적 공포일수록 낙폭 중앙값이 더 깊어요(표본 데이터)', () => {
+  const b = E.bucketDd(al, 60); assert.ok(b[1].ddMedian < b[4].ddMedian);
+});
+t('switchGrid: 모든 칸의 MDD ≤ 0, 청산>진입 조합만, B&H 포함', () => {
+  const g = E.switchGrid(al, [10, 20], [45, 60]); assert.equal(g.rows.length, 4); assert.ok(g.rows.every(r => r.mdd <= 0)); assert.ok(g.bh.mdd < 0);
 });
 console.log(`\n${pass} tests passed`);
 t('유사일: ref를 주면 마지막 행까지 후보가 돼요', () => {

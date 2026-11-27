@@ -375,7 +375,81 @@
     };
   }
 
+  /* ---------- 공탐 × MDD ---------- */
+  /** 전고점 대비 낙폭 시계열(≤0). win=null 이면 전 기간 고점, 숫자면 최근 win거래일 고점 */
+  function ddSeries(px, win) {
+    const out = new Array(px.length); let peak = -Infinity;
+    const hh = win ? rollingMax(px, win) : null;
+    for (let i = 0; i < px.length; i++) {
+      if (px[i] > peak) peak = px[i];
+      out[i] = px[i] / (hh ? hh[i] : peak) - 1;
+    }
+    return out;
+  }
+  /** 최대낙폭(MDD)과 그 고점·저점·회복일 */
+  function maxDrawdown(dates, px) {
+    let peak = px[0], peakI = 0, best = 0, bp = 0, bt = 0;
+    for (let i = 1; i < px.length; i++) {
+      if (px[i] > peak) { peak = px[i]; peakI = i; }
+      const d = px[i] / peak - 1;
+      if (d < best) { best = d; bp = peakI; bt = i; }
+    }
+    let rec = null; for (let i = bt + 1; i < px.length; i++) if (px[i] >= px[bp]) { rec = i; break; }
+    return { mdd: best, peakDate: dates[bp], troughDate: dates[bt], recoverDate: rec == null ? null : dates[rec], recoverDays: rec == null ? null : rec - bt, fallDays: bt - bp };
+  }
+  function corr(a, b) {
+    const n = Math.min(a.length, b.length); if (n < 3) return null;
+    let sa = 0, sb = 0; for (let i = 0; i < n; i++) { sa += a[i]; sb += b[i]; }
+    const ma = sa / n, mb = sb / n; let c = 0, va = 0, vb = 0;
+    for (let i = 0; i < n; i++) { const x = a[i] - ma, y = b[i] - mb; c += x * y; va += x * x; vb += y * y; }
+    return va > 0 && vb > 0 ? c / Math.sqrt(va * vb) : null;
+  }
+  /** corr(공탐[t], 낙폭[t+lag]). lag>0 이면 공탐이 먼저 움직이고 낙폭이 뒤따르는지, lag<0 이면 낙폭이 먼저인지 봐요 */
+  function crossCorr(fg, dd, lags) {
+    return lags.map(k => {
+      const a = [], b = [];
+      for (let i = 0; i < fg.length; i++) { const j = i + k; if (j >= 0 && j < dd.length) { a.push(fg[i]); b.push(dd[j]); } }
+      return { lag: k, r: corr(a, b) };
+    });
+  }
+  /** 공탐 구간 × 낙폭 구간 별 이후 h거래일 성과. ddBands=[[lo,hi,label],…] (낙폭은 음수, lo<=dd<hi) */
+  function matrixStudy(al, ddBands, h, ddWin) {
+    const dd = ddSeries(al.px, ddWin || null);
+    return BANDS.map(([lo, hi, label]) => ({
+      label, cells: ddBands.map(([dlo, dhi, dlabel]) => {
+        const idxs = []; for (let i = 0; i < al.n; i++) if (al.fg[i] >= lo && al.fg[i] < hi && dd[i] >= dlo && dd[i] < dhi) idxs.push(i);
+        const st = forwardStudy(al, idxs, [h])[h];
+        return { label: dlabel, days: idxs.length, n: st ? st.n : 0, median: st ? st.median : null, win: st ? st.win : null, maeMedian: st ? st.maeMedian : null };
+      })
+    }));
+  }
+  /** 공탐 구간별 "얼마나 깊이 빠져 있었나 + 이후 얼마나 더 빠졌나" */
+  function bucketDd(al, h, ddWin) {
+    const dd = ddSeries(al.px, ddWin || null);
+    return BANDS.map(([lo, hi, label]) => {
+      const idxs = [], d = [];
+      for (let i = 0; i < al.n; i++) if (al.fg[i] >= lo && al.fg[i] < hi) { idxs.push(i); d.push(dd[i]); }
+      const st = forwardStudy(al, idxs, [h])[h];
+      return {
+        label, days: idxs.length, ddMedian: d.length ? quantile(d, .5) : null, ddMean: mean(d), ddWorst: d.length ? Math.min.apply(null, d) : null,
+        deep50: d.length ? d.filter(x => x <= -0.5).length / d.length : null, fwd: st
+      };
+    });
+  }
+  /** 스위치 전략 격자: 진입×청산 임계값별 연환산수익·MDD·칼마(연환산/|MDD|) */
+  function switchGrid(al, entries, exits, o) {
+    const rows = []; let bh = null;
+    for (const en of entries) for (const ex of exits) {
+      if (ex <= en) continue;
+      const r = switchSim(al, Object.assign({}, o || {}, { entry: en, exit: ex }));
+      bh = bh || { cagr: r.bhCagr, mdd: r.bhMdd, total: r.bhTotal, calmar: r.bhMdd < 0 ? r.bhCagr / -r.bhMdd : null };
+      rows.push({ entry: en, exit: ex, cagr: r.cagr, mdd: r.mdd, total: r.total, timeIn: r.timeIn, trades: r.trades.length, calmar: r.mdd < 0 ? r.cagr / -r.mdd : null });
+    }
+    return { rows, bh };
+  }
+
   return {
+    ddSeries, maxDrawdown, corr, crossCorr, matrixStudy, bucketDd, switchGrid,
     parseSeries, align, findEpisodes, episodeStats, signalIdx, buildCond, forwardStudy, baselineStudy, bucketStudy,
     nowSummary, analogs, dcaSim, switchSim, ratingOf, rollingMax, sma, quantile, mean, idxLE, idxGE, irr, BANDS, TRADING_DAYS
   };

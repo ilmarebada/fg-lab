@@ -473,6 +473,104 @@
     drawLines('ch-sw', sw.curve.map(c => c.date), [{ label: '공탐 스위치', data: sw.curve.map(c => c.strat) }, { label: '그냥 보유', data: sw.curve.map(c => c.bh), color: css('--c4') }], { log: true });
   }
 
+  /* ---------- 탭: 공탐 × MDD ---------- */
+  function heatBg(x) {
+    if (x == null) return '';
+    const a = Math.min(0.55, Math.abs(x) * 0.9 + 0.05);
+    return x >= 0 ? `background:rgba(10,138,74,${a})` : `background:rgba(207,43,43,${a})`;
+  }
+  function renderMdd() {
+    const root = $('#tab-mdd'); const px = S.px[S.ticker];
+    if (!px) { root.innerHTML = noPriceCard(); return; }
+    const al = getAl();
+    if (!al || al.n < 300) { root.innerHTML = '<div class="card empty">가격과 공탐이 겹치는 기간이 너무 짧아요.</div>'; return; }
+    const u = Object.assign({ base: 'all', h: 60, range: '5Y', metric: 'calmar' }, S.ui.mdd || {}); S.ui.mdd = u;
+    const win = u.base === 'all' ? null : u.base === '52' ? 252 : 60;
+    const dd = E.ddSeries(al.px, win), n = al.n;
+    const mx = E.maxDrawdown(al.dates, al.px);
+    const r0 = E.corr(al.fg, dd);
+    const med = (arr) => arr.length ? E.quantile(arr, .5) : null;
+    const ddLow = med(dd.filter((_, i) => al.fg[i] < 25)), ddHigh = med(dd.filter((_, i) => al.fg[i] > 55));
+    const baseTxt = { all: '전고점(전 기간)', '52': '52주 고점', '60': '최근 60거래일 고점' }[u.base];
+    const rs = Math.abs(r0 || 0), strength = rs < 0.3 ? '약한' : rs < 0.6 ? '중간 정도의' : '강한';
+    let h = `<div class="card"><h2>공탐과 낙폭(MDD)은 어떻게 엮여 있나</h2>
+      ${note('<b>MDD</b>는 고점에서 저점까지 얼마나 빠졌는지(최대낙폭)예요. 공탐은 가격의 낙폭·모멘텀·변동성 등을 섞어 만든 지수예요. 어느 시점의 고점을 기준으로 낙폭을 재느냐에 따라 공탐과의 관계가 크게 달라져요(아래 버튼). 아래는 "얼마나 같이 움직이는지", "공탐이 낮을 때 이미 얼마나 빠져 있고 이후 더 빠지는지", "공탐으로 MDD를 줄일 수 있는지"를 차례로 봐요.')}
+      <div class="controls"><span class="seg" id="mBase">${[['all', '전고점 기준'], ['52', '52주 고점 기준'], ['60', '60일 고점 기준']].map(([k, l]) => `<button data-k="${k}" class="${u.base === k ? 'on' : ''}">${l}</button>`).join('')}</span>
+      <span class="seg" id="mH">${[20, 60, 120].map(x => `<button data-h="${x}" class="${u.h === x ? 'on' : ''}">이후 ${x}일</button>`).join('')}</span></div>
+      <div class="grid">
+        <div class="stat"><div class="k">${esc(S.ticker)} 최대낙폭(MDD)</div><div class="v neg">${pct(mx.mdd)}</div><div class="s">${mx.peakDate} 고점 → ${mx.troughDate} 저점 (${mx.fallDays}거래일)</div></div>
+        <div class="stat"><div class="k">MDD 회복</div><div class="v">${mx.recoverDays == null ? '아직' : mx.recoverDays + '거래일'}</div><div class="s">${mx.recoverDate ? mx.recoverDate + ' 고점 회복' : '고점 미회복'}</div></div>
+        <div class="stat"><div class="k">현재 낙폭 (${baseTxt})</div><div class="v ${cls(dd[n - 1])}">${pct(dd[n - 1])}</div><div class="s">공탐 ${num(al.fg[n - 1], 1)}</div></div>
+        <div class="stat"><div class="k">공탐-낙폭 상관계수</div><div class="v">${num(r0, 2)}</div><div class="s">${strength} 양의 상관 (1에 가까울수록 같이 움직임)</div></div>
+        <div class="stat"><div class="k">공탐 &lt;25 일 때 낙폭</div><div class="v ${cls(ddLow)}">${pct(ddLow, 0)}</div><div class="s">중앙값 · 공탐 &gt;55 일 때 ${pct(ddHigh, 0)}</div></div></div></div>`;
+    h += `<div class="card"><div class="controls" style="justify-content:space-between"><h3 style="margin:0">낙폭(수중곡선) × 공탐 <span class="note">(붉은 음영 = 공탐 25 미만)</span></h3>
+      <span class="seg" id="mR">${['3Y', '5Y', '10Y', '전체'].map(r => `<button data-r="${r}" class="${u.range === r ? 'on' : ''}">${r}</button>`).join('')}</span></div><div class="chartbox tall"><canvas id="ch-mdd"></canvas></div>
+      ${note('파란 선이 낙폭(%)이에요. 0%는 고점 위, 아래로 갈수록 깊이 빠진 상태예요. 붉은 음영 구간에서 낙폭이 얼마나 깊었는지 비교해 보세요.')}</div>`;
+    // 공탐 구간별
+    const bd = E.bucketDd(al, u.h, win);
+    h += `<div class="card"><h3>공탐 구간별: 이미 얼마나 빠져 있었고, 이후 얼마나 더 빠졌나</h3><div class="tablewrap"><table><thead><tr><th class="l">공탐 구간</th><th>일수</th><th>현재 낙폭 중앙값</th><th>낙폭 -50% 이하 비율</th><th>이후 ${u.h}일 추가 하락(MAE) 중앙값</th><th>추가 하락 최악</th><th>이후 ${u.h}일 수익 중앙값</th><th>플러스 비율</th></tr></thead><tbody>
+      ${bd.map(r => `<tr><td class="l">${esc(r.label)}</td><td>${r.days}</td><td>${pc(r.ddMedian, 0)}</td><td>${r.deep50 == null ? '—' : pctP(r.deep50)}</td><td>${r.fwd ? pc(r.fwd.maeMedian) : '—'}</td><td>${r.fwd ? pc(r.fwd.maeWorst, 0) : '—'}</td><td>${r.fwd ? pc(r.fwd.median) : '—'}</td><td>${r.fwd ? pctP(r.fwd.win) : '—'}</td></tr>`).join('')}
+      </tbody></table></div>${note('<b>추가 하락(MAE)</b>은 그날 샀을 때 이후 ' + u.h + '거래일 안에 한 번이라도 찍은 최저 손실이에요. 공탐이 낮을수록 수익 중앙값이 좋아져도 추가 하락 폭이 함께 크면, "싸 보이지만 더 빠질 수 있는" 구간이라는 뜻이에요.')}</div>`;
+    // 히트맵
+    const ddBands = [[-0.2, 1, '0 ~ -20%'], [-0.4, -0.2, '-20 ~ -40%'], [-0.6, -0.4, '-40 ~ -60%'], [-1.01, -0.6, '-60% 미만']];
+    const mt = E.matrixStudy(al, ddBands, u.h, win);
+    const flat = []; mt.forEach(r => r.cells.forEach(c => { if (c.n >= 30 && c.median != null) flat.push(c); }));
+    const bestC = flat.length ? flat.reduce((a, b) => (b.median > a.median ? b : a)) : null;
+    h += `<div class="card"><h3>공탐 × 낙폭 구간별 이후 ${u.h}일 수익 (중앙값)</h3><div class="tablewrap"><table class="heat"><thead><tr><th class="l">공탐 ↓ / 낙폭 →</th>${ddBands.map(b => `<th>${b[2]}</th>`).join('')}</tr></thead><tbody>
+      ${mt.map(r => `<tr><td class="l">${esc(r.label)}</td>${r.cells.map(c => c.n === 0 ? '<td class="mut">—</td>' : `<td class="${c.n < 30 ? 'thin' : ''} ${bestC && c === bestC ? 'best' : ''}" style="${heatBg(c.median)}">${pct(c.median, 0)}<small>n=${c.n} · 추가하락 ${pct(c.maeMedian, 0)}</small></td>`).join('')}</tr>`).join('')}
+      </tbody></table></div>
+      ${note('색이 진할수록 수익(초록)·손실(빨강)이 커요. 흐린 칸은 표본이 30개 미만이라 믿기 어려워요. 굵은 테두리는 표본 30개 이상 중 수익 중앙값이 가장 높은 칸이에요. 같은 사건의 연속된 날이 여러 번 들어가므로 실제 독립 표본은 훨씬 적어요.')}</div>`;
+    // 선후관계
+    const lags = []; for (let k = -60; k <= 60; k += 5) lags.push(k);
+    const cc = E.crossCorr(al.fg, dd, lags).filter(x => x.r != null);
+    const bestL = cc.reduce((a, b) => (b.r > a.r ? b : a));
+    const leadTxt = bestL.lag === 0 ? '공탐과 낙폭이 동시에 움직이는 쪽이 가장 강해요.' : bestL.lag > 0 ? `공탐이 먼저 움직이고 낙폭이 약 ${bestL.lag}거래일 뒤따르는 쪽에 가까워요.` : `낙폭이 먼저 움직이고 공탐이 약 ${-bestL.lag}거래일 뒤따르는 쪽에 가까워요.`;
+    const weakTxt = bestL.r < 0.3 ? ' 다만 상관 자체가 약해서(' + num(bestL.r, 2) + ') 선후를 단정하기 어려워요.' : '';
+    h += `<div class="card"><h3>누가 먼저 움직이나 (시차 상관)</h3><div class="chartbox"><canvas id="ch-lag"></canvas></div>
+      <div class="takeaway">상관이 가장 큰 시차는 <b>${bestL.lag}거래일</b> (r=${num(bestL.r, 2)}). ${leadTxt}${weakTxt}</div>
+      ${note('막대는 "공탐(오늘)과 낙폭(오늘+시차)"의 상관이에요. 시차가 +이면 낙폭이 공탐 뒤에 오는지, −이면 낙폭이 공탐 앞에 오는지를 봐요. 두 시계열 모두 느리게 변해서 상관이 부풀려질 수 있으니 방향 감각 정도로만 보세요.')}</div>`;
+    // 극단적 공포 에피소드: 시작 시점 낙폭과 이후 추가 낙폭
+    const eps = E.findEpisodes(S.fg, { thr: 25, minLen: 5, gap: 0 }).map(ep => E.episodeStats(px, ep, [60])).filter(e => e.hasPx);
+    if (eps.length >= 5) {
+      const m = f => med(eps.map(f).filter(x => x != null));
+      h += `<div class="card"><h3>극단적 공포(25 미만, 5일 이상) ${eps.length}번: 시작할 때 이미 얼마나 빠져 있었나</h3><div class="grid">
+        <div class="stat"><div class="k">시작 시점 52주 고점 대비</div><div class="v neg">${pct(m(e => e.ddAtStart), 0)}</div><div class="s">중앙값</div></div>
+        <div class="stat"><div class="k">시작일에 샀다면 구간 중 최저점</div><div class="v neg">${pct(m(e => e.troughRet), 0)}</div><div class="s">중앙값 (250거래일 안)</div></div>
+        <div class="stat"><div class="k">그 최저점까지</div><div class="v">${num(m(e => e.troughDays), 0)}거래일</div><div class="s">중앙값</div></div>
+        <div class="stat"><div class="k">시작+60일 수익</div><div class="v ${cls(m(e => e.fromStart[60]))}">${pct(m(e => e.fromStart[60]), 0)}</div><div class="s">플러스 ${pctP(eps.filter(e => e.fromStart[60] > 0).length / eps.filter(e => e.fromStart[60] != null).length)}</div></div></div>
+        ${note('공탐이 25 아래로 내려왔다고 바닥이 아니에요. 시작 시점에 이미 상당히 빠져 있고, 그 뒤에도 최저점까지 더 빠지는 게 보통이었는지 이 숫자로 확인하세요.')}</div>`;
+    }
+    // 스위치 격자
+    const entries = [5, 10, 15, 20, 25], exits = [45, 55, 60, 75];
+    const gr = E.switchGrid(al, entries, exits, { lag: 2 });
+    const val = r => u.metric === 'cagr' ? r.cagr : u.metric === 'mdd' ? r.mdd : r.calmar;
+    const fmt = x => x == null ? '—' : u.metric === 'calmar' ? x.toFixed(2) : pct(x, 0);
+    const key = (r) => u.metric === 'mdd' ? r.mdd : (val(r) == null ? -Infinity : val(r));
+    const bestG = gr.rows.reduce((a, b) => (key(b) > key(a) ? b : a));
+    const bhv = u.metric === 'cagr' ? gr.bh.cagr : u.metric === 'mdd' ? gr.bh.mdd : gr.bh.calmar;
+    const bestBetterMdd = gr.rows.filter(r => r.mdd > gr.bh.mdd).length;
+    const betterCalmar = gr.rows.filter(r => r.calmar != null && gr.bh.calmar != null && r.calmar > gr.bh.calmar).length;
+    h += `<div class="card"><h2>공탐 스위치로 MDD를 줄일 수 있나</h2>
+      ${note('공탐이 <b>진입 값 이하</b>로 내려오면 사고, <b>청산 값 이상</b>으로 올라오면 파는 전략을 모든 조합으로 돌려요(체결은 신호 다음 거래일 종가, 현금 수익 0%, 비용 없음). <b>칼마</b>는 연환산수익÷|MDD|로, 같은 위험당 수익이 높을수록 좋아요.')}
+      <div class="controls"><span class="seg" id="mMetric">${[['calmar', '칼마'], ['cagr', '연환산 수익'], ['mdd', 'MDD']].map(([k, l]) => `<button data-k="${k}" class="${u.metric === k ? 'on' : ''}">${l}</button>`).join('')}</span></div>
+      <div class="tablewrap"><table class="heat grid2"><thead><tr><th class="l">진입(공탐 ≤) ↓ / 청산(공탐 ≥) →</th>${exits.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>
+      ${entries.map(en => `<tr><td class="l">${en}</td>${exits.map(ex => { const r = gr.rows.find(x => x.entry === en && x.exit === ex); return r ? `<td class="${r === bestG ? 'best' : ''}">${fmt(val(r))}<small>${pctP(r.timeIn)} 투자 · ${r.trades}회</small></td>` : '<td class="mut">—</td>'; }).join('')}</tr>`).join('')}
+      <tr><td class="l"><b>그냥 보유</b></td><td colspan="${exits.length}" style="text-align:left"><b>${fmt(bhv)}</b> <span class="mut">(연환산 ${pct(gr.bh.cagr, 0)} · MDD ${pct(gr.bh.mdd, 0)})</span></td></tr></tbody></table></div>
+      <div class="takeaway">전 조합 ${gr.rows.length}개 중 <b>${bestBetterMdd}개</b>가 그냥 보유보다 MDD가 얕고, <b>${betterCalmar}개</b>만 칼마(위험당 수익)에서도 보유를 앞서요. 굵은 테두리 최선 조합(진입 ${bestG.entry} · 청산 ${bestG.exit})은 연환산 ${pct(bestG.cagr, 0)}, MDD ${pct(bestG.mdd, 0)}이에요 (보유: ${pct(gr.bh.cagr, 0)} / ${pct(gr.bh.mdd, 0)}). 
+      최선 조합은 사후에 고른 값이라 <b>과최적화</b> 가능성이 커요. 칸들 사이에서 결과가 비슷하게 좋은지(안정적인지)를 보세요.</div></div>`;
+    root.innerHTML = h;
+    $$('#mBase button').forEach(b => b.onclick = () => { u.base = b.dataset.k; renderMdd(); });
+    $$('#mH button').forEach(b => b.onclick = () => { u.h = +b.dataset.h; renderMdd(); });
+    $$('#mR button').forEach(b => b.onclick = () => { u.range = b.dataset.r; renderMdd(); });
+    $$('#mMetric button').forEach(b => b.onclick = () => { u.metric = b.dataset.k; renderMdd(); });
+    const keep = { '3Y': 756, '5Y': 1260, '10Y': 2520, '전체': n }[u.range], s0 = Math.max(0, n - keep);
+    drawPriceFg('ch-mdd', { dates: al.dates.slice(s0), close: dd.slice(s0).map(x => x * 100), fg: al.fg.slice(s0), thr: 25, log: false, label: '낙폭(%)' });
+    mkChart('ch-lag', {
+      type: 'bar', data: { labels: cc.map(x => (x.lag > 0 ? '+' : '') + x.lag), datasets: [{ label: '상관계수', data: cc.map(x => x.r), backgroundColor: cc.map(x => x.lag === bestL.lag ? css('--accent') : css('--c4')), borderWidth: 0 }] },
+      options: { animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: '시차(거래일): + 는 낙폭이 공탐보다 늦게' }, ticks: { maxTicksLimit: 13 }, grid: { display: false } }, y: { suggestedMin: 0, suggestedMax: 1 } } }
+    });
+  }
+
   /* ---------- 탭: 데이터 ---------- */
   function renderData() {
     const root = $('#tab-data');
@@ -516,7 +614,7 @@
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
     $$('main > section').forEach(s => { s.hidden = s.id !== 'tab-' + S.tab; });
     staleBanner();
-    ({ today: renderToday, episodes: renderEpisodes, signal: renderSignal, compare: renderCompare, strategy: renderStrategy, data: renderData }[S.tab])();
+    ({ today: renderToday, episodes: renderEpisodes, mdd: renderMdd, signal: renderSignal, compare: renderCompare, strategy: renderStrategy, data: renderData }[S.tab])();
   }
 
   init();

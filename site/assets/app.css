@@ -74,3 +74,10 @@ details > summary { cursor: pointer; color: var(--accent); font-size: 13.5px; }
 .seg button.on { background: var(--accent); color: #fff; }
 footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 28px; color: var(--muted); font-size: 12px; }
 @media (max-width: 520px) { .top { align-items: flex-start; } .stat .v { font-size: 18px; } .chartbox { height: 260px; } }
+
+/* 공탐×MDD */
+.heat td { text-align: center; line-height: 1.25; min-width: 78px; }
+.heat td small { display: block; color: var(--muted); font-size: 11px; }
+.heat td.thin { opacity: .45; }
+.heat td.best, .grid2 td.best { outline: 2px solid var(--accent); outline-offset: -2px; font-weight: 700; }
+.takeaway { background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; line-height: 1.55; }
