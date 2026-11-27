@@ -3,6 +3,6 @@
     "SOXL",
     "TQQQ"
   ],
-  "updated": "2026-11-26 23:40 UTC",
+  "updated": "2026-11-27 00:16 UTC",
   "note": "scripts/update_data.py 가 실행되면 updated 와 가격 CSV가 채워져요. 포함된 TQQQ.csv 는 2019-10-04까지의 표본이에요."
 }
