@@ -14,7 +14,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "site" / "data"
-TICKERS = ["SOXL", "TQQQ"]
+TICKERS = ["SOXL", "TQQQ", "QLD", "SSO", "UPRO"]
 UA = {"User-Agent": "Mozilla/5.0 (fg-lab data updater)"}
 CNN = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata/{start}"
 GH_CSV = "https://raw.githubusercontent.com/whit3rabbit/fear-greed-data/main/fear-greed.csv"
