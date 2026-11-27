@@ -11,7 +11,7 @@
   const won = x => x == null ? '—' : (Math.abs(x) >= 1e8 ? (x / 1e8).toFixed(2) + '억' : Math.round(x / 1e4).toLocaleString('ko-KR') + '만') + '원';
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const charts = {};
-  const S = { px: {}, u: { pair: 0, init2: 1000, init3: 1000, ref: '3x', thr: 0, mode: 'fixed', amount: 50, pct: 5, prop: 50, fee: 0.07, rev: false, rthr: 0, ramount: 25, start: '', end: '', years: 3 } };
+  const S = { log: true, px: {}, u: { pair: 0, init2: 1000, init3: 1000, ref: '3x', thr: 0, mode: 'fixed', amount: 50, pct: 5, prop: 50, fee: 0.07, rev: false, rthr: 0, ramount: 25, start: '', end: '', years: 3 } };
 
   async function load(t) { const r = await fetch('data/prices/' + t + '.csv', { cache: 'no-cache' }); if (!r.ok) throw new Error(t); return E.parseSeries(await r.text(), 'price'); }
 
